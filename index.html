@@ -121,6 +121,20 @@
       background: #eff6ff;
       margin-bottom: 16px;
     }
+    .alert-card {
+      border: 2px solid #f59e0b;
+      border-radius: 12px;
+      padding: 16px;
+      background: #fffbeb;
+      margin-bottom: 16px;
+    }
+    .error-card {
+      border: 2px solid #dc2626;
+      border-radius: 12px;
+      padding: 16px;
+      background: #fef2f2;
+      margin-bottom: 16px;
+    }
     .alt-card {
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -182,7 +196,6 @@
   </header>
 
   <div class="container">
-    <!-- 좌측: 사용자 입력 패널 -->
     <section class="panel">
       <h2>1. 사용자 및 충전 조건 입력</h2>
 
@@ -225,7 +238,7 @@
       <div class="row-2">
         <div class="field">
           <label for="dwellMin">예상 체류 시간 (분)</label>
-          <input id="dwellMin" type="number" min="5" max="600" value="45" />
+          <input id="dwellMin" type="number" min="0" max="600" value="45" />
         </div>
         <div class="field">
           <label for="hourSlot">이용 예정 시간대 (시)</label>
@@ -261,7 +274,6 @@
       <p id="apiStatus" class="note">현재 내장 샘플 데이터(팔용동·중앙동·석동)를 사용 중입니다.</p>
     </section>
 
-    <!-- 우측: 추천 결과 및 전체 충전소 목록 -->
     <main>
       <section class="panel" style="margin-bottom: 18px;">
         <h2>추천 결과 및 총 소요 시간 분석</h2>
@@ -318,403 +330,10 @@
     </main>
   </div>
 
-  <script>
-    // 초기 내장 충전소 샘플 데이터 (창원시 팔용동, 중앙동, 석동)
-    const INITIAL_STATIONS = [
-      {
-        id: "PY-01",
-        name: "팔용동 공영주차장 충전소",
-        region: "팔용동",
-        type: "급속",
-        ratedKw: 100,
-        operationalChargers: 4,
-        chargingNow: 2,
-        queueCountSim: 0,
-        avgChargeSessionMin: 35,
-        extraDetourMin: 3,
-        status: "AVAILABLE", // AVAILABLE | MAINTENANCE | COMM_ERROR
-        dataSourceType: "시뮬레이션/샘플"
-      },
-      {
-        id: "PY-02",
-        name: "팔용동 근린생활시설 완속소",
-        region: "팔용동",
-        type: "완속",
-        ratedKw: 7,
-        operationalChargers: 6,
-        chargingNow: 3,
-        queueCountSim: 0,
-        avgChargeSessionMin: 180,
-        extraDetourMin: 2,
-        status: "AVAILABLE",
-        dataSourceType: "시뮬레이션/샘플"
-      },
-      {
-        id: "JA-01",
-        name: "중앙동 행정·상업지구 급속소",
-        region: "중앙동",
-        type: "급속",
-        ratedKw: 100,
-        operationalChargers: 4,
-        chargingNow: 3,
-        queueCountSim: 1,
-        avgChargeSessionMin: 35,
-        extraDetourMin: 4,
-        status: "AVAILABLE",
-        dataSourceType: "시뮬레이션/샘플"
-      },
-      {
-        id: "JA-02",
-        name: "중앙동 오피스 주변 완속소",
-        region: "중앙동",
-        type: "완속",
-        ratedKw: 7,
-        operationalChargers: 5,
-        chargingNow: 4,
-        queueCountSim: 0,
-        avgChargeSessionMin: 180,
-        extraDetourMin: 6,
-        status: "AVAILABLE",
-        dataSourceType: "시뮬레이션/샘플"
-      },
-      {
-        id: "SD-01",
-        name: "석동 생활거점 급속 충전소",
-        region: "석동",
-        type: "급속",
-        ratedKw: 50,
-        operationalChargers: 3,
-        chargingNow: 1,
-        queueCountSim: 0,
-        avgChargeSessionMin: 40,
-        extraDetourMin: 4,
-        status: "AVAILABLE",
-        dataSourceType: "시뮬레이션/샘플"
-      },
-      {
-        id: "SD-02",
-        name: "석동 주거밀집 완속 충전소",
-        region: "석동",
-        type: "완속",
-        ratedKw: 7,
-        operationalChargers: 6,
-        chargingNow: 5,
-        queueCountSim: 1,
-        avgChargeSessionMin: 180,
-        extraDetourMin: 2,
-        status: "MAINTENANCE",
-        dataSourceType: "시뮬레이션/샘플"
-      }
-    ];
-
-    let stations = JSON.parse(JSON.stringify(INITIAL_STATIONS));
-
-    // 기획서 7-1 기반 거점별 시간대 가동률 시뮬레이션 가정값
-    function getBaseOccupancyByHour(region, hour) {
-      const table = {
-        "석동":   { dawn: 85, mid: 35, eve: 80, trans: 60 },
-        "팔용동": { dawn: 80, mid: 40, eve: 85, trans: 62 },
-        "중앙동": { dawn: 80, mid: 35, eve: 90, trans: 65 }
-      };
-      const r = table[region] || table["팔용동"];
-      if (hour >= 0 && hour < 3) return r.dawn;
-      if (hour >= 10 && hour < 15) return r.mid;
-      if (hour >= 18 && hour < 23) return r.eve;
-      return r.trans;
-    }
-
-    // 기획서 7-3 기반 계절별 보정 (겨울 +15%p 상향 시나리오, 여름 소폭 보정)
-    function getSeasonDelta(season) {
-      if (season === "winter") return 15;
-      if (season === "summer") return 5;
-      return 0;
-    }
-
-    // SOC 구간별 출력 보정계수 (후반부 충전 속도 감소 반영)
-    function getSocFactor(socMid) {
-      if (socMid < 50) return 0.95;
-      if (socMid < 80) return 0.75;
-      return 0.40;
-    }
-
-    // 구간별 예상 충전 시간 계산 (분)
-    function calcChargingMinutes(currentSoc, targetSoc, batteryKwh, ratedKw, maxVehicleKw) {
-      if (currentSoc >= targetSoc) return 0;
-      const baseKw = Math.min(ratedKw, maxVehicleKw);
-      const bands = [
-        [0, 50],
-        [50, 80],
-        [80, 100]
-      ];
-      let totalMin = 0;
-
-      for (const [bStart, bEnd] of bands) {
-        const segStart = Math.max(currentSoc, bStart);
-        const segEnd = Math.min(targetSoc, bEnd);
-        if (segEnd > segStart) {
-          const energyKwh = batteryKwh * ((segEnd - segStart) / 100);
-          const socMid = (segStart + segEnd) / 2;
-          const actualKw = Math.max(1.5, baseKw * getSocFactor(socMid));
-          totalMin += (energyKwh / actualKw) * 60;
-        }
-      }
-      return Math.round(totalMin);
-    }
-
-    // 예상 대기 시간 계산 (분) - 시뮬레이션 추정값
-    function calcWaitMinutes(st, occRate) {
-      if (st.status !== "AVAILABLE") return null;
-      const op = Math.max(1, st.operationalChargers);
-      const estQueue = st.queueCountSim + (occRate >= 85 ? 1 : 0);
-      return Math.round((estQueue / op) * st.avgChargeSessionMin);
-    }
-
-    function evaluateStations(input) {
-      const { region, currentSoc, targetSoc, batteryKwh, maxVehicleKw, dwellMin, hourSlot, season } = input;
-      const neededKwh = Math.max(0, +(batteryKwh * ((targetSoc - currentSoc) / 100)).toFixed(2));
-      const seasonDelta = getSeasonDelta(season);
-
-      return stations.map(st => {
-        const isAvailable = st.status === "AVAILABLE";
-        const baseOcc = getBaseOccupancyByHour(st.region, hourSlot);
-        // 선택된 거점일수록 출발지 근접성 반영
-        const sameRegionBonus = st.region === region ? 0 : 3;
-        const occRate = Math.min(98, baseOcc + seasonDelta);
-        const extraDetourMin = st.extraDetourMin + sameRegionBonus;
-
-        const waitMin = isAvailable ? calcWaitMinutes(st, occRate) : 999;
-        const chargeMin = isAvailable
-          ? calcChargingMinutes(currentSoc, targetSoc, batteryKwh, st.ratedKw, maxVehicleKw)
-          : 999;
-        const totalMin = isAvailable ? extraDetourMin + waitMin + chargeMin : 9999;
-
-        const meetsAvail = isAvailable;
-        const meetsOcc = occRate < 60;
-        const meetsDetour = extraDetourMin <= 5;
-        const meetsDwell = isAvailable && (chargeMin <= dwellMin);
-
-        // 우선순위 점수 (낮을수록 우수)
-        let penalty = 0;
-        if (!meetsAvail) penalty += 100000;
-        if (!meetsOcc) penalty += 25;
-        if (!meetsDetour) penalty += (extraDetourMin - 5) * 4;
-        if (!meetsDwell) penalty += 40;
-
-        const score = totalMin + penalty;
-
-        return {
-          ...st,
-          neededKwh,
-          occRate,
-          extraDetourMin,
-          waitMin,
-          chargeMin,
-          totalMin,
-          meetsAvail,
-          meetsOcc,
-          meetsDetour,
-          meetsDwell,
-          score
-        };
-      });
-    }
-
-    function renderAll() {
-      const input = {
-        region: document.getElementById("region").value,
-        destination: document.getElementById("destination").value,
-        currentSoc: Number(document.getElementById("currentSoc").value),
-        targetSoc: Number(document.getElementById("targetSoc").value),
-        batteryKwh: Number(document.getElementById("batteryKwh").value),
-        maxVehicleKw: Number(document.getElementById("maxVehicleKw").value),
-        dwellMin: Number(document.getElementById("dwellMin").value),
-        hourSlot: Number(document.getElementById("hourSlot").value),
-        season: document.getElementById("season").value
-      };
-
-      const recArea = document.getElementById("recommendationArea");
-
-      if (input.currentSoc >= input.targetSoc) {
-        recArea.innerHTML = `
-          <div class="rec-card">
-            <span class="badge badge-ok">충전 불필요</span>
-            <strong>현재 SOC(${input.currentSoc}%)가 목표 SOC(${input.targetSoc}%) 이상입니다.</strong>
-            <p style="margin:6px 0 0;">즉시 충전이 필요하지 않습니다.</p>
-          </div>
-        `;
-      } else {
-        const evaluated = evaluateStations(input);
-        const availableList = evaluated.filter(x => x.meetsAvail).sort((a, b) => a.score - b.score);
-
-        if (availableList.length === 0) {
-          recArea.innerHTML = `
-            <div class="rec-card" style="border-color:#dc2626;background:#fef2f2;">
-              <span class="badge badge-bad">이용 불가</span>
-              <strong>현재 정상 이용 가능한 충전소가 없습니다.</strong>
-              <p style="margin:6px 0 0;">충전기 상태(점검·통신장애)를 확인하거나 인근 거점을 다시 조회해 주세요.</p>
-            </div>
-          `;
-        } else {
-          const best = availableList[0];
-          const ideal = availableList.find(x => x.meetsOcc && x.meetsDetour && x.meetsDwell) || best;
-          const isFallback = !(ideal.meetsOcc && ideal.meetsDetour && ideal.meetsDwell);
-
-          // 기준선(기존 방식 가정: 선택 거점 내 첫 번째 충전소 또는 가장 가까운 충전소)
-          const baseline = evaluated
-            .filter(x => x.meetsAvail && x.region === input.region)
-            .sort((a, b) => b.totalMin - a.totalMin)[0] || availableList[availableList.length - 1];
-          const savedMin = Math.max(0, baseline.totalMin - ideal.totalMin);
-
-          const alternatives = availableList
-            .filter(x => x.id !== ideal.id)
-            .sort((a, b) => a.totalMin - b.totalMin)
-            .slice(0, 2);
-
-          recArea.innerHTML = `
-            <div class="rec-card">
-              <div style="margin-bottom:6px;">
-                <span class="badge badge-ok">${isFallback ? "대체 추천 충전소" : "최적 추천 충전소"}</span>
-                <span class="badge badge-sim">시뮬레이션 추정치</span>
-              </div>
-              <div style="font-size:1.15rem;font-weight:700;">${ideal.name} (${ideal.region})</div>
-              <div style="font-size:0.85rem;color:#374151;margin-top:2px;">
-                충전기: ${ideal.type} ${ideal.ratedKw}kW | 필요 충전량: <strong>${ideal.neededKwh} kWh</strong> |
-                체류 시간(${input.dwellMin}분) 내 목표 달성: <strong>${ideal.meetsDwell ? "가능" : "초과(대체 안내)"}</strong>
-              </div>
-              ${isFallback ? `<p style="margin:8px 0 0;color:#991b1b;font-size:0.85rem;">
-                ※ 초기 기준(가동률 60% 미만, 추가 이동 5분 이내, 체류 시간 내 충전 완료)을 모두 충족하는 곳이 없어 총 소요 시간 기준 대체 충전소를 안내합니다.
-              </p>` : ""}
-              <div class="metrics">
-                <div class="metric"><div class="k">추가 이동 시간</div><div class="v">${ideal.extraDetourMin}분</div></div>
-                <div class="metric"><div class="k">예상 대기 시간(추정)</div><div class="v">${ideal.waitMin}분</div></div>
-                <div class="metric"><div class="k">예상 충전 시간</div><div class="v">${ideal.chargeMin}분</div></div>
-                <div class="metric"><div class="k">총 소요 시간</div><div class="v">${ideal.totalMin}분</div></div>
-                <div class="metric"><div class="k">비교 대비 절약(가정)</div><div class="v">${savedMin}분</div></div>
-              </div>
-            </div>
-
-            <div style="font-size:0.9rem;font-weight:700;margin-bottom:8px;">대체 충전소 안내</div>
-            ${alternatives.map(alt => `
-              <div class="alt-card">
-                <strong>${alt.name} (${alt.region})</strong> — ${alt.type} ${alt.ratedKw}kW
-                <div style="font-size:0.83rem;color:#4b5563;margin-top:4px;">
-                  총 소요 ${alt.totalMin}분 (이동 ${alt.extraDetourMin}분 + 대기 ${alt.waitMin}분 + 충전 ${alt.chargeMin}분) |
-                  예상 가동률 ${alt.occRate}% | 체류 내 목표 달성: ${alt.meetsDwell ? "가능" : "어려움"}
-                </div>
-              </div>
-            `).join("")}
-          `;
-        }
-      }
-
-      renderTable(input);
-    }
-
-    function renderTable(input) {
-      const fRegion = document.getElementById("filterRegion").value;
-      const fType = document.getElementById("filterType").value;
-      const fAvail = document.getElementById("filterAvail").value;
-      const sortBy = document.getElementById("sortBy").value;
-
-      let rows = evaluateStations(input);
-
-      if (fRegion !== "ALL") rows = rows.filter(r => r.region === fRegion);
-      if (fType !== "ALL") rows = rows.filter(r => r.type === fType);
-      if (fAvail === "AVAILABLE_ONLY") rows = rows.filter(r => r.meetsAvail);
-
-      rows.sort((a, b) => {
-        if (!a.meetsAvail && b.meetsAvail) return 1;
-        if (a.meetsAvail && !b.meetsAvail) return -1;
-        if (sortBy === "occRate") return a.occRate - b.occRate;
-        if (sortBy === "waitTime") return a.waitMin - b.waitMin;
-        return a.totalMin - b.totalMin;
-      });
-
-      const tbody = document.getElementById("stationTableBody");
-      tbody.innerHTML = rows.map(r => {
-        const statusBadge = r.status === "AVAILABLE"
-          ? `<span class="badge badge-ok">정상</span>`
-          : r.status === "MAINTENANCE"
-          ? `<span class="badge badge-bad">점검/불가</span>`
-          : `<span class="badge badge-warn">통신확인필요</span>`;
-
-        return `
-          <tr>
-            <td><strong>${r.name}</strong><br><span style="color:#6b7280;font-size:0.78rem;">${r.region} · ${r.dataSourceType}</span></td>
-            <td>${r.type} (${r.ratedKw}kW)</td>
-            <td>${statusBadge}</td>
-            <td>${r.occRate}%</td>
-            <td>${r.extraDetourMin}분</td>
-            <td>${r.meetsAvail ? r.waitMin + "분" : "-"}</td>
-            <td>${r.meetsAvail ? r.chargeMin + "분" : "-"}</td>
-            <td><strong>${r.meetsAvail ? r.totalMin + "분" : "제외"}</strong></td>
-            <td>${r.meetsAvail ? (r.meetsDwell ? "가능" : "부족") : "-"}</td>
-          </tr>
-        `;
-      }).join("");
-    }
-
-    // 한국환경공단 API 호출 시도 (브라우저 CORS 제한 시 안내 후 내장 데이터 유지)
-    async function tryLoadApi() {
-      const key = document.getElementById("apiKey").value.trim();
-      const statusEl = document.getElementById("apiStatus");
-      if (!key) {
-        statusEl.textContent = "ServiceKey가 비어 있어 내장 샘플 데이터를 사용합니다.";
-        return;
-      }
-      statusEl.textContent = "한국환경공단 충전소 API 호출 중...";
-      try {
-        const url = `https://apis.data.go.kr/B552584/EvCharger/getChargerInfo?serviceKey=${encodeURIComponent(key)}&pageNo=1&numOfRows=30&zcode=48&dataType=JSON`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        const items = data?.items?.item || [];
-        const filtered = items.filter(it =>
-          ["팔용동", "중앙동", "석동"].some(dong => (it.addr || "").includes(dong))
-        );
-        if (filtered.length === 0) {
-          statusEl.textContent = "API 응답은 수신했으나 팔용동·중앙동·석동 일치 항목이 없어 샘플 데이터를 유지합니다.";
-          return;
-        }
-        stations = filtered.slice(0, 12).map((it, idx) => {
-          const region = it.addr.includes("팔용동") ? "팔용동" : it.addr.includes("중앙동") ? "중앙동" : "석동";
-          const kw = Number(it.output || 7);
-          const isFast = kw >= 50;
-          // stat: 1=통신이상, 2=충전대기, 3=충전중, 4=운영중지, 5=점검중, 9=상태미확인
-          const stat = String(it.stat || "2");
-          let status = "AVAILABLE";
-          if (stat === "4" || stat === "5") status = "MAINTENANCE";
-          else if (stat === "1" || stat === "9") status = "COMM_ERROR";
-
-          return {
-            id: it.statId + "-" + idx,
-            name: it.statNm || `충전소 ${idx + 1}`,
-            region,
-            type: isFast ? "급속" : "완속",
-            ratedKw: kw,
-            operationalChargers: 2,
-            chargingNow: stat === "3" ? 1 : 0,
-            queueCountSim: 0,
-            avgChargeSessionMin: isFast ? 35 : 180,
-            extraDetourMin: 3 + (idx % 4),
-            status,
-            dataSourceType: `실제 API(갱신:${it.statUpdDt || "-"})`
-          };
-        });
-        statusEl.textContent = `실제 API 데이터 ${stations.length}건을 반영했습니다. (가동률·대기시간은 시뮬레이션 병행)`;
-        renderAll();
-      } catch (err) {
-        statusEl.textContent = `직접 브라우저 호출이 차단되었거나 응답에 실패했습니다(${err.message}). GitHub Pages/로컬에서는 내장 샘플 데이터로 계속 테스트할 수 있습니다.`;
-      }
-    }
-
-    document.getElementById("runBtn").addEventListener("click", renderAll);
-    document.getElementById("loadApiBtn").addEventListener("click", tryLoadApi);
-    ["filterRegion", "filterType", "filterAvail", "sortBy"].forEach(id => {
-      document.getElementById(id).addEventListener("change", renderAll);
-    });
-
-    renderAll();
-  </script>
+  <script src="js/data.js"></script>
+  <script src="js/calculator.js"></script>
+  <script src="js/recommender.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>
